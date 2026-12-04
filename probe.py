@@ -8,6 +8,7 @@ from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import mean_absolute_error, r2_score, roc_auc_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+from numpy.lib.stride_tricks import sliding_window_view
 
 # from transformer import GPT, DEVICE, DATASET, MODEL, VOCAB, SEED
 
@@ -37,11 +38,34 @@ def label(text: str) -> dict:
                     line_pos=idx-prev_nl-1, word_pos=idx-prev_ws-1,
                     nl_dist=idx - last(nl, True), ws_dist=idx-last(ws, True))
 
-def windows(a: int, b: int, context: int):
+def windows(a: int, b: int, context: int) -> tuple[np.ndarray]:
     """Overlapping windows tiling [a,b).
     Returns window starts, char positions and its window starts."""
     stride = context - WINDOW
     begins = np.arange(a - WINDOW, b - context + 1, stride)
     return begins, (begins[:, None] + np.arange(WINDOW, context)).ravel(), np.repeat(begins, stride)
 
-# keys, then lookup. can prob do a hard subset
+def keys(ids: np.ndarray, pos: np.ndarray, j: int) -> np.ndarray:
+    """j chars ending at each position."""
+    w = sliding_window_view(ids, j)[pos - j + 1].astype(np.uint32)
+    return w.view(f'<U{j}').ravel()
+
+def lookup():
+     pass
+
+def hard_subset():
+     pass
+
+# Pytorch
+
+# Probing
+
+# Plots
+
+# Main
+
+def main():
+     pass
+
+if __name__ == '__main__':
+     main()
