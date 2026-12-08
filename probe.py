@@ -6,7 +6,7 @@ import torch
 from matplotlib import pyplot as plt
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import mean_absolute_error, r2_score, roc_auc_score
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import make_pipeline,Pipeline
 from sklearn.preprocessing import StandardScaler
 from numpy.lib.stride_tricks import sliding_window_view
 
@@ -23,6 +23,7 @@ FEATURES = {'speaker': ('clf', [1,2,3,4], 2),
             'line_pos': ('reg', [1,2,4,8,12,16,24], 16)}
 
 def label(text: str) -> dict:
+    """Labels text (speaker, word pos and line pos)."""
     chars = np.fromiter((ord(c) for c in text), dtype=np.uint32, count=len(text))
     idx = np.arange(len(chars))
     nl = chars == ord('\n')
@@ -47,8 +48,8 @@ def windows(a: int, b: int, context: int) -> tuple[np.ndarray]:
 
 def keys(ids: np.ndarray, pos: np.ndarray, j: int) -> np.ndarray:
     """j chars ending at each position."""
-    w = sliding_window_view(ids, j)[pos - j + 1].astype(np.uint32)
-    return w.view(f'<U{j}').ravel()
+    w = sliding_window_view(ids, j)[pos-j+1].astype(np.uint32)
+    return w.view(f'U{j}').ravel() # view as chars
 
 def lookup():
      pass
@@ -57,8 +58,27 @@ def hard_subset():
      pass
 
 # Pytorch
+def hidden_states():
+     pass
+
+def next_char_probs():
+     pass
 
 # Probing
+def fit_probe(task: str, X: np.ndarray, y: np.ndarray) -> Pipeline:
+     pass
+
+def predict():
+     pass
+
+def score():
+     pass
+
+def advantage():
+     pass
+
+def bce():
+     pass
 
 # Plots
 
