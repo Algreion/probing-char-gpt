@@ -92,10 +92,21 @@ def run_model(model: GPT, ids: torch.Tensor, window_starts: np.ndarray, batch: i
      T = model.context
      kept = T-WINDOW
      n_kept = len(window_starts)*kept
-     states = np.empty()
-
-def next_char_probs():
-     pass
+     states = np.empty((len(model.blocks)+1, n_kept, model.token_embedding.embedding_dim), dtype=np.float16)
+     probs = np.empty((n_kept, model.lm_head.out_features), dtype=np.float32)
+     offsets = torch.arange(T)
+     for b in range(0, len(window_starts), batch):
+          x = ids[torch.as_tensor(window_starts[b:b+batch])[:,None]+offsets].to(DEVICE)
+          h = model.token_embedding(x) + model.position_embedding(offsets.to(DEVICE))
+          layers = [h]
+          for block in model.blocks:
+               h = block(h)
+               layers.append(h)
+          rows = slice(b*kept, (b + len(x))*kept)
+          states[:,rows] = torch.stack(layers)[:,:,WINDOW:].flatten(1, 2).float().cpu().numpy()
+          logits = model.lm_head(model.lnf(h[:, WINDOW:])).flatten(0, 1)
+          probs[rows] = torch.softmax(logits, dim=-1).cpu().numpy()
+     return states, probs
 
 # Probing
 def fit_probe(task: str, X: np.ndarray, y: np.ndarray) -> Pipeline:
@@ -110,6 +121,9 @@ def score():
 def advantage():
      pass
 
+def advantage_chunk():
+     pass
+
 def bce():
      pass
 
@@ -117,8 +131,22 @@ def bce():
 
 # Main
 
-def main():
-     pass
+def main() -> None:
+     start = time.time()
+     def log(text: str) -> None:
+          print(f"{round(time.time()-start)} {text}", flush=True)
+
+     model = GPT(VOCAB, MODEL).to(DEVICE)
+     torch.manual_seed(SEED)
+     random_init = GPT(VOCAB).to(DEVICE) # untrained
+     text = DATASET.read_text(encoding='utf-8')
+     n_chars, context = len(text), model.context
+     dev_start = int(n_chars * 0.9) # Data.splitdata
+     ids = np.array(model.encode(text), dtype=np.int(64))
+     labels = label(text)
+
+     # Probe training...
+
 
 if __name__ == '__main__':
      main()
