@@ -1,5 +1,5 @@
 """WIP."""
-import time
+import time,sys
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -17,8 +17,7 @@ cur = Path(__file__).resolve().parent
 WINDOW = 32
 MIN_COUNT = 5
 MIN_SPEAKER = 0.05
-BOOTSTRAP = 1000
-FEATURES = {'speaker': ('clf', [1,2,3,4], 2),
+FEATURES = {'speaker': ('clf', [1,2,3,4], 2), # classification/regression, [k's], reported k
           'word_pos': ('reg', [1,2,3,4,6,8], 1),
           'line_pos': ('reg', [1,2,4,8,12,16,24], 16)}
 
@@ -110,43 +109,48 @@ def run_model(model: GPT, ids: torch.Tensor, window_starts: np.ndarray, batch: i
 
 # Probing
 def fit_probe(task: str, X: np.ndarray, y: np.ndarray) -> Pipeline:
-     pass
+     model = LogisticRegression(class_weight='balanced',max_iter=1000) if task=='clf' else Ridge()
+     return make_pipeline(StandardScaler(),model).fit(X,y)
 
-def predict():
-     pass
+def predict(task: str, probe: Pipeline,X: np.ndarray) -> float:
+     return probe.predict_proba(X)[:,1] if task == 'clf' else probe.predict(X)
 
-def score():
-     pass
+def score(task: str, y: np.ndarray, pred: np.ndarray) -> float:
+     """AUROC or MAE in chars"""
+     if task=='reg': return float(mean_absolute_error(y,pred))
+     else: return float(roc_auc_score(y, pred) if 0<y.sum()<len(y) else np.nan)
 
-def advantage():
-     pass
+def advantage(task: str, model: float, controls: list[float]) -> float:
+     """Model's score - best control (>0 model better)"""
+     return model-max(controls) if task=='clf' else min(controls)-model
 
-def advantage_chunk():
-     pass
+def advantage_chunk(task: str, y: np.ndarray, preds: list[np.ndarray], chunk: np.ndarray) -> np.ndarray:
+     res = []
+     for c in np.unique(chunk):
+          in_chunk = chunk == c
+          scores = [score(task, y[in_chunk], pred[in_chunk]) for pred in preds]
+          res.append(advantage(task, scores[0], scores[1:]))
+     return np.array(res)
 
-def bce():
-     pass
+def bce(y: np.ndarray, p: np.ndarray) -> float:
+     p = np.clip(p,1e-6,1-1e-6)
+     return float(-np.mean(y*np.log(p) + (1-y)*np.log(1-p))) # from basic formula
 
 # Plots
+def todo():
+     # can prob do two plot .png
+     pass
 
 # Main
-
-def main() -> None:
+def main(probe_chars: int = 300000) -> None:
      start = time.time()
-     def log(text: str) -> None:
-          print(f"{round(time.time()-start)} {text}", flush=True)
-
-     model = GPT(VOCAB, MODEL).to(DEVICE)
-     torch.manual_seed(SEED)
-     random_init = GPT(VOCAB).to(DEVICE) # untrained
-     text = DATASET.read_text(encoding='utf-8')
-     n_chars, context = len(text), model.context
-     dev_start = int(n_chars * 0.9) # Data.splitdata
-     ids = np.array(model.encode(text), dtype=np.int(64))
-     labels = label(text)
-
-     # Probe training...
-
+     pass
 
 if __name__ == '__main__':
-     main()
+     probe_chars = 300000
+     if len(sys.argv)>1:
+          try:
+               probe_chars=int(sys.argv[1])
+          except ValueError:
+               sys.exit('Probe chars must be an int')
+     main(probe_chars)
