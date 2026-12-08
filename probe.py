@@ -11,7 +11,7 @@ from sklearn.pipeline import make_pipeline,Pipeline
 from sklearn.preprocessing import StandardScaler
 from numpy.lib.stride_tricks import sliding_window_view
 
-# from transformer import GPT, DEVICE, DATASET, MODEL, VOCAB, SEED
+from transformer import GPT, DEVICE, DATASET, MODEL, VOCAB, SEED
 
 cur = Path(__file__).resolve().parent
 WINDOW = 32
@@ -19,8 +19,8 @@ MIN_COUNT = 5
 MIN_SPEAKER = 0.05
 BOOTSTRAP = 1000
 FEATURES = {'speaker': ('clf', [1,2,3,4], 2),
-            'word_pos': ('reg', [1,2,3,4,6,8], 1),
-            'line_pos': ('reg', [1,2,4,8,12,16,24], 16)}
+          'word_pos': ('reg', [1,2,3,4,6,8], 1),
+          'line_pos': ('reg', [1,2,4,8,12,16,24], 16)}
 
 def label(text: str) -> dict:
      """Per-char labels (line_pos, word_pos, speaker, newline, whitespace)."""
@@ -43,7 +43,7 @@ def label(text: str) -> dict:
      chars = np.array(list(text))
      newline = chars == '\n'
      return dict(line_pos=line_pos, word_pos=word_pos, speaker=speaker,
-                 is_newline=newline, is_whitespace=newline | (chars == ' '))
+               is_newline=newline, is_whitespace=newline | (chars == ' '))
 
 def make_windows(start: int, end: int, context: int) -> tuple[np.ndarray]:
      """Overlapping windows tiling [a,b).
@@ -67,12 +67,32 @@ def lookup(text: str, k: int, fit_pos: np.ndarray, fit_labels: np.ndarray, pos: 
           preds = preds.fillna(contexts(text, pos, l).map(means))
      return preds.fillna(fit_labels.mean()).to_numpy()
 
-def hard_subset():
-     pass
+def k_ambiguous_masks(feature: str, k: int, text: str, labels: dict, splits: dict) -> dict:
+     """Mask of chars whose label isn't settled by the last k chars (per-split)."""
+     if feature == 'speaker': # Seen with both labels in training text, rarer >= MIN_SPEAKER
+          lm_pos = splits['lm_train'][0]
+          stats = pd.Series(labels['speaker'][lm_pos], dtype=float).groupby(contexts(text, lm_pos,k)).agg(['mean','count'])
+          minority = np.minimum(stats['mean'],1-stats['mean'])
+          ambiguous = stats.index[(stats['count']>=MIN_COUNT) & (minority >= MIN_SPEAKER)]
+          return {name: contexts(text, pos, k).isin(ambiguous).to_numpy() for name, (pos,_) in splits.items()}
+
+     # position: no boundary among last k-chars and line/word start in context window
+     position, is_boundary = ((labels['line_pos'], labels['is_newline']) if feature=='line_pos'
+                         else (labels['word_pos'], labels['is_whitespace']))
+     return {name: ~is_boundary[pos] & (position[pos] >= k-1) & (position[pos] < pos_in_window)
+          for name, (pos, pos_in_window) in splits.items()}
 
 # Pytorch
-def hidden_states():
-     pass
+@torch.no_grad()
+def run_model(model: GPT, ids: torch.Tensor, window_starts: np.ndarray, batch: int = 256) -> tuple:
+     """For window positions WINDOW, ..., T-1:
+     - Residual stream after embeddings and each block (no LayerNorm), [layers+1, N, C]
+     - Model's next-char distribution [N, vocab]"""
+     model.eval()
+     T = model.context
+     kept = T-WINDOW
+     n_kept = len(window_starts)*kept
+     states = np.empty()
 
 def next_char_probs():
      pass
