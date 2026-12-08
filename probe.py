@@ -55,10 +55,17 @@ def make_windows(start: int, end: int, context: int) -> tuple[np.ndarray]:
      return window_starts, char_pos, pos_in_window
 
 def contexts(text: str, pos: np.ndarray, length: int) -> pd.Series:
-     pass
+     """Length chars ending at each pos."""
+     return pd.Series([text[p-length+1:p+1]] for p in pos.tolist())
 
-def lookup():
-     pass
+def lookup(text: str, k: int, fit_pos: np.ndarray, fit_labels: np.ndarray, pos: np.ndarray) -> np.ndarray:
+     """Predictor with avg label of k-char context in fitting text, only if >= MIN_COUNT"""
+     preds = pd.Series(np.nan, index=range(len(pos)))
+     for l in range(k, 0, -1):
+          stats = pd.Series(fit_labels, dtype=float).groupby(contexts(text, fit_pos, l)).agg(['mean','count'])
+          means = stats['mean'][stats['count'] >= MIN_COUNT]
+          preds = preds.fillna(contexts(text, pos, l).map(means))
+     return preds.fillna(fit_labels.mean()).to_numpy()
 
 def hard_subset():
      pass
