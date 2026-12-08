@@ -1,7 +1,8 @@
 """WIP."""
-import re, time
+import time
 from pathlib import Path
 import numpy as np
+import pandas as pd
 import torch
 from matplotlib import pyplot as plt
 from sklearn.linear_model import LogisticRegression, Ridge
@@ -17,39 +18,44 @@ WINDOW = 32
 MIN_COUNT = 5
 MIN_SPEAKER = 0.05
 BOOTSTRAP = 1000
-SPEAKER = re.compile(r'(?:(?<=\n\n)|^)[^\n]+:(?=\n)')
 FEATURES = {'speaker': ('clf', [1,2,3,4], 2),
             'word_pos': ('reg', [1,2,3,4,6,8], 1),
             'line_pos': ('reg', [1,2,4,8,12,16,24], 16)}
 
 def label(text: str) -> dict:
-    """Labels text (speaker, word pos and line pos)."""
-    chars = np.fromiter((ord(c) for c in text), dtype=np.uint32, count=len(text))
-    idx = np.arange(len(chars))
-    nl = chars == ord('\n')
-    ws = (chars == ord(' ')) | nl
-    speaker = np.zeros(len(chars), dtype=bool)
-    for s in SPEAKER.finditer(text):
-        speaker[s.start():s.end()] = True
-    def last(mask: np.ndarray, inclusive: bool) -> np.ndarray:
-            l = np.maximum.accumulate(np.where(mask, idx, -1)) # running max
-            return l if inclusive else np.concatenate(([-1], l[:-1]))
-    prev_nl, prev_ws = last(nl, False), last(ws, False)
-    return dict(chars=chars, is_ws=ws, speaker=speaker, prev_nl=prev_nl, prev_ws=prev_ws,
-                    line_pos=idx-prev_nl-1, word_pos=idx-prev_ws-1,
-                    nl_dist=idx - last(nl, True), ws_dist=idx-last(ws, True))
+     """Per-char labels (line_pos, word_pos, speaker, newline, whitespace)."""
+     n_chars = len(text)
+     line_pos = np.zeros(n_chars, dtype=int)
+     word_pos = np.zeros(n_chars, dtype=int)
+     chars_in_line = chars_in_word = 0
+     for i, c in enumerate(text):
+          line_pos[i], word_pos[i] = chars_in_line, chars_in_word
+          chars_in_line = 0 if c == '\n' else chars_in_line+1
+          chars_in_word = 0 if c in ' \n' else chars_in_word+1
+     speaker = np.zeros(n_chars, dtype=int) # Speaker = \n\n[a-zA-Z]:\n (or opens text)
+     lines, start = text.splitlines(), 0
+     for i, line in enumerate(lines):
+          prev_blank = (i == 0) or (lines[i-1] == '')
+          if prev_blank and len(line)>1 and line.endswith(':') and i < len(lines)-1:
+               speaker[start:start+len(line)] = True
+          start += len(line)+1
 
-def windows(a: int, b: int, context: int) -> tuple[np.ndarray]:
-    """Overlapping windows tiling [a,b).
-    Returns window starts, char positions and its window starts."""
-    stride = context - WINDOW
-    begins = np.arange(a - WINDOW, b - context + 1, stride)
-    return begins, (begins[:, None] + np.arange(WINDOW, context)).ravel(), np.repeat(begins, stride)
+     chars = np.array(list(text))
+     newline = chars == '\n'
+     return dict(line_pos=line_pos, word_pos=word_pos, speaker=speaker,
+                 is_newline=newline, is_whitespace=newline | (chars == ' '))
 
-def keys(ids: np.ndarray, pos: np.ndarray, j: int) -> np.ndarray:
-    """j chars ending at each position."""
-    w = sliding_window_view(ids, j)[pos-j+1].astype(np.uint32)
-    return w.view(f'U{j}').ravel() # view as chars
+def make_windows(start: int, end: int, context: int) -> tuple[np.ndarray]:
+     """Overlapping windows tiling [a,b).
+     Returns window starts, char positions and pos in window."""
+     kept = context - WINDOW
+     window_starts = np.arange(start - WINDOW, end - context + 1, kept)
+     pos_in_window = np.tile(np.arange(WINDOW, context), len(window_starts))
+     char_pos = np.repeat(window_starts, kept) + pos_in_window
+     return window_starts, char_pos, pos_in_window
+
+def contexts(text: str, pos: np.ndarray, length: int) -> pd.Series:
+     pass
 
 def lookup():
      pass
