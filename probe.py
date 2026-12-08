@@ -17,9 +17,19 @@ cur = Path(__file__).resolve().parent
 WINDOW = 32
 MIN_COUNT = 5
 MIN_SPEAKER = 0.05
-FEATURES = {'speaker': ('clf', [1,2,3,4], 2), # classification/regression, [k's], reported k
+MIN_POSITIVES = 30
+CHUNKS = 10
+BIN_WIDTH, LAST_BIN_START,MIN_BIN_COUNT = 4, 72, 20
+FEATURES = {'speaker': ('clf', [1,2,3,4], 2), # classification/regression, [k's], per-layer k reported
           'word_pos': ('reg', [1,2,3,4,6,8], 1),
           'line_pos': ('reg', [1,2,4,8,12,16,24], 16)}
+
+PROBE_REPORT = 'probe_probe_report.txt'
+PROBE_RESULTS = 'probe/probe_scores.png'
+LINE_BREAKS = 'probe/line_breaks.png'
+
+# plot colors
+BLUE,ORANGE,GRAY,LIGHT = "#1c7be9", "#f17435", "#666666", "#b1b1b1"
 
 def label(text: str) -> dict:
      """Per-char labels (line_pos, word_pos, speaker, newline, whitespace)."""
@@ -120,31 +130,90 @@ def score(task: str, y: np.ndarray, pred: np.ndarray) -> float:
      if task=='reg': return float(mean_absolute_error(y,pred))
      else: return float(roc_auc_score(y, pred) if 0<y.sum()<len(y) else np.nan)
 
-def advantage(task: str, model: float, controls: list[float]) -> float:
+def improvement(task: str, model: float, controls: list[float]) -> float:
      """Model's score - best control (>0 model better)"""
      return model-max(controls) if task=='clf' else min(controls)-model
 
-def advantage_chunk(task: str, y: np.ndarray, preds: list[np.ndarray], chunk: np.ndarray) -> np.ndarray:
+def improvement_chunk(task: str, y: np.ndarray, preds: list[np.ndarray], chunk: np.ndarray) -> np.ndarray:
      res = []
      for c in np.unique(chunk):
           in_chunk = chunk == c
           scores = [score(task, y[in_chunk], pred[in_chunk]) for pred in preds]
-          res.append(advantage(task, scores[0], scores[1:]))
+          res.append(improvement(task, scores[0], scores[1:]))
      return np.array(res)
 
 def bce(y: np.ndarray, p: np.ndarray) -> float:
      p = np.clip(p,1e-6,1-1e-6)
      return float(-np.mean(y*np.log(p) + (1-y)*np.log(1-p))) # from basic formula
 
+# Report
+COLUMN_FORMATS = {'n': '{:,}'.format, 'improvement': '{:+.3f}'.format, 'min chunk': '{:+.3f}'.format, 'R2': '{:.2f}'.format}
+
+def to_text(table: pd.DataFrame) -> str:
+     """Aligned text from table"""
+     formats = {col: f for col, f in COLUMN_FORMATS.items() if col in table.columns}
+     return table.reset_index().to_string(index=False,formatters=format,float_format='{:.3f}'.format)
+
+def line_bin_label(start: int) -> str:
+     return f'{start}-{start + BIN_WIDTH-1}' if start < LAST_BIN_START else f'{start}+'
+
 # Plots
-def todo():
-     # can prob do two plot .png
+
+def plot_probe_results(tables: dict, file: str | Path) -> None:
+     pass
+
+
+def plot_newlines(breaks: pd.DataFrame, file: str | Path) -> None:
      pass
 
 # Main
 def main(probe_chars: int = 300000) -> None:
      start = time.time()
-     pass
+     def log(text: str) -> None:
+          print(f"{round(time.time()-start)} {text}", flush=True)
+
+     model = GPT(VOCAB, MODEL).to(DEVICE)
+     torch.manual_seed(SEED)
+     random_init = GPT(VOCAB).to(DEVICE) # untrained
+     text = DATASET.read_text(encoding='utf-8')
+     n_chars, context = len(text), model.context
+     dev_start = int(n_chars * 0.9) # Data.splitdata
+     ids = np.array(model.encode(text), dtype=np.int64)
+     labels = label(text)
+
+     # Probe training
+     train_starts, train_pos, train_in_window = make_windows(max(WINDOW, dev_start-probe_chars), dev_start, context)
+     dev_starts, dev_pos, dev_in_window = make_windows(dev_start, n_chars - 1, context)
+     lm_train_pos = np.arange(context, dev_start)
+     splits = {'lm_train': (lm_train_pos, np.full(len(lm_train_pos), context-1)),
+               'train': (train_pos, train_in_window), 'dev': (dev_pos,dev_in_window)}
+
+     log("ambiguous masks and lookups")
+     mask, lookup_preds = {}, {}
+     for feature, (_, ks, _) in FEATURES.items():
+          for k in ks:
+               mask[feature, k] = k_ambiguous_masks(feature, k, text, labels, splits)
+               fit_pos = lm_train_pos[mask[feature, k]['lm_train']]
+               lookup_preds[feature,k] = lookup(text, k, fit_pos, labels[feature][fit_pos], dev_pos[mask[feature,k]['dev']])
+     
+     probe_preds,dev_loss = {},{} # dev preds (one array per layer)
+     for name, gpt in (('model',model), ('random init',random_init)):
+          log(f"{name} | states")
+          train_states, _ = run_model(gpt, torch.from_numpy(ids), train_starts)
+          dev_states,dev_probs = run_model(gpt, torch.from_numpy(ids), dev_starts)
+          dev_loss[name] = -np.log(dev_probs[np.arange(len(dev_pos)), ids[dev_pos+1]]+1e-12).mean()
+          if name == 'model': model_dev_probs = dev_probs
+          log(f"{name} | probes")
+          for feature, (task, ks, _) in FEATURES.items():
+               for k in ks:
+                    train_mask, dev_mask = mask[feature, k]['train'], mask[feature, k]['dev']
+                    y_train = labels[feature][train_pos[train_mask]]
+                    probe_preds[name, feature, k] = [predict(
+                         task, fit_probe(task, train_layer[train_mask].astype(np.float32)), y_train,
+                         dev_layer[dev_mask].astype(np.float32))
+                    for train_layer, dev_layer in zip(train_states,dev_states)]
+          del train_states, dev_states # memory
+
 
 if __name__ == '__main__':
      probe_chars = 300000
