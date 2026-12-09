@@ -9,9 +9,13 @@ from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import mean_absolute_error, r2_score, roc_auc_score
 from sklearn.pipeline import make_pipeline,Pipeline
 from sklearn.preprocessing import StandardScaler
-from numpy.lib.stride_tricks import sliding_window_view
 
 from transformer import GPT, DEVICE, DATASET, MODEL, VOCAB, SEED
+
+# silencing warning
+import warnings
+from scipy.linalg import LinAlgWarning
+warnings.filterwarnings('ignore',category=LinAlgWarning)
 
 cur = Path(__file__).resolve().parent
 WINDOW = 32
@@ -19,14 +23,17 @@ MIN_COUNT = 5
 MIN_SPEAKER = 0.05
 MIN_POSITIVES = 30
 CHUNKS = 10
+LOOKUP_VIEW = 16
 BIN_WIDTH, LAST_BIN_START,MIN_BIN_COUNT = 4, 72, 20
 FEATURES = {'speaker': ('clf', [1,2,3,4], 2), # classification/regression, [k's], per-layer k reported
           'word_pos': ('reg', [1,2,3,4,6,8], 1),
           'line_pos': ('reg', [1,2,4,8,12,16,24], 16)}
 
-PROBE_REPORT = 'probe_probe_report.txt'
-PROBE_RESULTS = 'probe/probe_scores.png'
-LINE_BREAKS = 'probe/line_breaks.png'
+PROBE_DIR = cur / 'probe'
+PROBE_DIR.mkdir(exist_ok=True)
+PROBE_REPORT = PROBE_DIR / 'probe_report.txt'
+PROBE_RESULTS = PROBE_DIR / 'probe_scores.png'
+LINE_BREAKS = PROBE_DIR / 'line_breaks.png'
 
 # plot colors
 BLUE,ORANGE,GRAY,LIGHT = "#1c7be9", "#f17435", "#666666", "#b1b1b1"
@@ -41,7 +48,7 @@ def label(text: str) -> dict:
           line_pos[i], word_pos[i] = chars_in_line, chars_in_word
           chars_in_line = 0 if c == '\n' else chars_in_line+1
           chars_in_word = 0 if c in ' \n' else chars_in_word+1
-     speaker = np.zeros(n_chars, dtype=int) # Speaker = \n\n[a-zA-Z]:\n (or opens text)
+     speaker = np.zeros(n_chars, dtype=bool) # Speaker = \n\n[a-zA-Z]:\n (or opens text)
      lines, start = text.splitlines(), 0
      for i, line in enumerate(lines):
           prev_blank = (i == 0) or (lines[i-1] == '')
@@ -65,7 +72,7 @@ def make_windows(start: int, end: int, context: int) -> tuple[np.ndarray]:
 
 def contexts(text: str, pos: np.ndarray, length: int) -> pd.Series:
      """Length chars ending at each pos."""
-     return pd.Series([text[p-length+1:p+1]] for p in pos.tolist())
+     return pd.Series([text[p-length+1:p+1] for p in pos.tolist()])
 
 def lookup(text: str, k: int, fit_pos: np.ndarray, fit_labels: np.ndarray, pos: np.ndarray) -> np.ndarray:
      """Predictor with avg label of k-char context in fitting text, only if >= MIN_COUNT"""
@@ -122,7 +129,7 @@ def fit_probe(task: str, X: np.ndarray, y: np.ndarray) -> Pipeline:
      model = LogisticRegression(class_weight='balanced',max_iter=1000) if task=='clf' else Ridge()
      return make_pipeline(StandardScaler(),model).fit(X,y)
 
-def predict(task: str, probe: Pipeline,X: np.ndarray) -> float:
+def predict(task: str, probe: Pipeline,X: np.ndarray) -> np.ndarray:
      return probe.predict_proba(X)[:,1] if task == 'clf' else probe.predict(X)
 
 def score(task: str, y: np.ndarray, pred: np.ndarray) -> float:
@@ -142,6 +149,7 @@ def improvement_chunk(task: str, y: np.ndarray, preds: list[np.ndarray], chunk: 
           res.append(improvement(task, scores[0], scores[1:]))
      return np.array(res)
 
+
 def bce(y: np.ndarray, p: np.ndarray) -> float:
      p = np.clip(p,1e-6,1-1e-6)
      return float(-np.mean(y*np.log(p) + (1-y)*np.log(1-p))) # from basic formula
@@ -152,10 +160,10 @@ COLUMN_FORMATS = {'n': '{:,}'.format, 'improvement': '{:+.3f}'.format, 'min chun
 def to_text(table: pd.DataFrame) -> str:
      """Aligned text from table"""
      formats = {col: f for col, f in COLUMN_FORMATS.items() if col in table.columns}
-     return table.reset_index().to_string(index=False,formatters=format,float_format='{:.3f}'.format)
+     return table.reset_index().to_string(index=False,formatters=formats,float_format='{:.3f}'.format)
 
 def line_bin_label(start: int) -> str:
-     return f'{start}-{start + BIN_WIDTH-1}' if start < LAST_BIN_START else f'{start}+'
+     return f'{start}-{start + BIN_WIDTH - 1}' if start < LAST_BIN_START else f'{start}+'
 
 # Plots
 
@@ -164,13 +172,13 @@ def plot_probe_results(tables: dict, file: str | Path) -> None:
 
 
 def plot_newlines(breaks: pd.DataFrame, file: str | Path) -> None:
-     pass
+    pass
 
 # Main
 def main(probe_chars: int = 300000) -> None:
      start = time.time()
      def log(text: str) -> None:
-          print(f"{round(time.time()-start)} {text}", flush=True)
+          print(f"[{round(time.time()-start)}s] {text}", flush=True)
 
      model = GPT(VOCAB, MODEL).to(DEVICE)
      torch.manual_seed(SEED)
@@ -209,11 +217,28 @@ def main(probe_chars: int = 300000) -> None:
                     train_mask, dev_mask = mask[feature, k]['train'], mask[feature, k]['dev']
                     y_train = labels[feature][train_pos[train_mask]]
                     probe_preds[name, feature, k] = [predict(
-                         task, fit_probe(task, train_layer[train_mask].astype(np.float32)), y_train,
-                         dev_layer[dev_mask].astype(np.float32))
+                         task, fit_probe(task, train_layer[train_mask].astype(np.float32), y_train), dev_layer[dev_mask].astype(np.float32))
                     for train_layer, dev_layer in zip(train_states,dev_states)]
           del train_states, dev_states # memory
 
+     log('scores')
+     tables, layer_tables = {},{}
+     for feature, (task, ks, table_k) in FEATURES.items():
+          rows = []
+          for k in ks:
+               dev_mask_pos = dev_pos[mask[feature,k]['dev']]
+               y = labels[feature][dev_mask_pos]
+               chance = 0.5 if task=='clf' else labels[feature][train_pos[mask[feature,k]['train']]].mean()
+               chunk = (dev_mask_pos-dev_start)*CHUNKS//(n_chars-dev_start)
+               row, by_layer = score_row(task,y,probe_preds['model',feature,k],probe_preds['random init',feature,k],
+                                        lookup_preds[feature,k],chance,chunk)
+               rows.append(row | dict(k=k))
+               if k == table_k: layer_tables[feature] = by_layer
+          tables[feature] = pd.DataFrame(rows).set_index('k')
+
+     log('line breaks')
+
+     log('report')
 
 if __name__ == '__main__':
      probe_chars = 300000
