@@ -211,17 +211,17 @@ def plot_probe_results(tables: dict, file: str | Path) -> None:
 
 
 def plot_newlines(df: pd.DataFrame, file: str | Path) -> None:
-    fig, ax = plt.subplots(figsize=(8, 4.5))
-    ax.plot(df.index+BIN_WIDTH/2, df['real'], color='#191919', marker='o', lw=2, label='real text')
-    ax.plot(df.index+BIN_WIDTH/2, df['model'], color=BLUE, marker='o', lw=2, label='trained model')
-    ax.plot(df.index+BIN_WIDTH/2, df['lookup'], color=GRAY, ls='--', lw=1.5, label=f'lookup, last {LOOKUP_VIEW} chars')
-    ax.set(xlabel='position in line at the end of a word (chars)', ylabel='P(newline rather than space)',
-           title='Does the model break lines where the text does? (dev set)')
-    fancy(ax)
-    ax.legend(frameon=False)
-    fig.tight_layout()
-    fig.savefig(file, dpi=150)
-    plt.close(fig)
+     fig, ax = plt.subplots(figsize=(8, 4.5))
+     ax.plot(df.index+BIN_WIDTH/2, df['real'], color='#191919', marker='o', lw=2, label='real text')
+     ax.plot(df.index+BIN_WIDTH/2, df['model'], color=BLUE, marker='o', lw=2, label='trained model')
+     ax.plot(df.index+BIN_WIDTH/2, df['lookup'], color=GRAY, ls='--', lw=1.5, label=f'lookup, last {LOOKUP_VIEW} chars')
+     ax.set(xlabel='position in line at the end of a word (chars)', ylabel='P(newline rather than space)',
+          title='Does the model break lines where the text does? (dev set)')
+     fancy(ax)
+     ax.legend(frameon=False)
+     fig.tight_layout()
+     fig.savefig(file, dpi=150)
+     plt.close(fig)
 
 # Main
 def main(probe_chars: int = 300000) -> None:
