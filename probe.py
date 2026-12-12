@@ -9,6 +9,8 @@ from sklearn.metrics import mean_absolute_error, r2_score, roc_auc_score
 from sklearn.pipeline import make_pipeline,Pipeline
 from sklearn.preprocessing import StandardScaler
 
+cur = Path(__file__).resolve().parent
+sys.path.insert(0,str(cur/'char-gpt'))
 from transformer import GPT, DEVICE, DATASET, MODEL, VOCAB, SEED
 
 # silencing warning
@@ -16,7 +18,6 @@ import warnings
 from scipy.linalg import LinAlgWarning
 warnings.filterwarnings('ignore',category=LinAlgWarning)
 
-cur = Path(__file__).resolve().parent
 WINDOW = 32
 MIN_COUNT = 5
 MIN_SPEAKER = 0.05

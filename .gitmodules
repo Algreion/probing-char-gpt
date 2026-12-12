@@ -1,0 +1,3 @@
+[submodule "char-gpt"]
+	path = char-gpt
+	url = https://github.com/Algreion/char-gpt
