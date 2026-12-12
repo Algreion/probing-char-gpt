@@ -1,4 +1,3 @@
-"""WIP."""
 import time,sys
 from pathlib import Path
 import numpy as np
@@ -149,6 +148,28 @@ def improvement_chunk(task: str, y: np.ndarray, preds: list[np.ndarray], chunk: 
           res.append(improvement(task, scores[0], scores[1:]))
      return np.array(res)
 
+def score_row(task: str, y: np.ndarray, trained_preds: list, random_preds: list, lookup_pred: np.ndarray, chance: float, chunk: np.ndarray) -> tuple:
+     """Report row on masked subset"""
+     by_layer = pd.DataFrame({'model': [score(task,y,pred) for pred in trained_preds],
+                              'random': [score(task, y, pred) for pred in random_preds]}).rename_axis('layer')
+     best_layer = by_layer.idxmax() if task == 'clf' else by_layer.idxmin()
+     preds = [trained_preds[best_layer['model']], random_preds[best_layer['random']],
+          lookup_pred, np.full(len(y),chance)]
+     model,random,lookup_score,chance_score = [score(task,y,pred) for pred in preds]
+     by_chunk = improvement_chunk(task,y,preds,chunk)
+     by_chunk = by_chunk[~np.isnan(by_chunk)]
+
+     row = {'n': len(y)}
+     if task == 'clf':
+          row['n pos'] = int(y.sum())
+     row |= {'chance':chance_score,'lookup':lookup_score,'random':random,'random L':best_layer['random'],
+          'model': model, 'model L': best_layer['model'],'improvement':improvement(task, model, [random, lookup_score, chance_score]),
+          'chunks': f'{(by_chunk>0).sum()}/{len(by_chunk)}','min chunk':by_chunk.min()}
+     if task == 'reg':
+          row['R2'] = r2_score(y, preds[0])
+     else:
+          row['reliable'] = y.sum() >= MIN_POSITIVES
+     return row,by_layer
 
 def bce(y: np.ndarray, p: np.ndarray) -> float:
      p = np.clip(p,1e-6,1-1e-6)
@@ -166,13 +187,41 @@ def line_bin_label(start: int) -> str:
      return f'{start}-{start + BIN_WIDTH - 1}' if start < LAST_BIN_START else f'{start}+'
 
 # Plots
+def fancy(ax: plt.Axes) -> None:
+     ax.grid(alpha=0.3)
+     ax.spines[['top', 'right']].set_visible(False)
 
 def plot_probe_results(tables: dict, file: str | Path) -> None:
-     pass
+     fig, axes = plt.subplots(1, len(FEATURES), figsize=(15, 4.3))
+     for ax, (feature, (task, _, _)) in zip(axes, FEATURES.items()):
+          table = tables[feature]
+          for column, label, style in [('model', 'model (best layer)', dict(color=BLUE, marker='o', lw=2)),
+                                   ('random', 'random init (best layer)', dict(color=ORANGE, marker='s', lw=2)),
+                                   ('lookup', 'lookup on last k chars', dict(color=GRAY, ls='--', lw=1.5)),
+                                   ('chance', 'chance / mean', dict(color=LIGHT, ls=':', lw=1.5))]:
+               ax.plot(table.index, table[column], label=label, **style)
+          ax.set(title=feature, xticks=table.index, xlabel="k",
+               ylabel='AUROC' if task == 'clf' else 'MAE (in chars)')
+          fancy(ax)
+     axes[-1].legend(frameon=False, loc='upper right')
+     fig.suptitle("Probe scores on characters where the last k characters don't settle the label (dev set)")
+     fig.tight_layout()
+     fig.savefig(file, dpi=150)
+     plt.close(fig)
 
 
-def plot_newlines(breaks: pd.DataFrame, file: str | Path) -> None:
-    pass
+def plot_newlines(df: pd.DataFrame, file: str | Path) -> None:
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    ax.plot(df.index+BIN_WIDTH/2, df['real'], color='#191919', marker='o', lw=2, label='real text')
+    ax.plot(df.index+BIN_WIDTH/2, df['model'], color=BLUE, marker='o', lw=2, label='trained model')
+    ax.plot(df.index+BIN_WIDTH/2, df['lookup'], color=GRAY, ls='--', lw=1.5, label=f'lookup, last {LOOKUP_VIEW} chars')
+    ax.set(xlabel='position in line at the end of a word (chars)', ylabel='P(newline rather than space)',
+           title='Does the model break lines where the text does? (dev set)')
+    fancy(ax)
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    fig.savefig(file, dpi=150)
+    plt.close(fig)
 
 # Main
 def main(probe_chars: int = 300000) -> None:
@@ -237,8 +286,42 @@ def main(probe_chars: int = 300000) -> None:
           tables[feature] = pd.DataFrame(rows).set_index('k')
 
      log('line breaks')
+     is_ws, line_pos = labels['is_whitespace'],labels['line_pos']
+     newline_id,space_id = model.encode('\n')[0],model.encode(' ')[0]
+     # word ends in dev with line start inside model's window
+     at_word_end = ~is_ws[dev_pos] & is_ws[dev_pos + 1] & (line_pos[dev_pos] < dev_in_window)
+     word_ends = dev_pos[at_word_end]
+     probs = model_dev_probs[at_word_end]
+     lm_word_ends = lm_train_pos[~is_ws[lm_train_pos] & is_ws[lm_train_pos+1]]
+     lm_is_break = (ids[lm_word_ends + 1] == newline_id).astype(float)
+     word_end_preds = pd.DataFrame({'real': (ids[word_ends + 1] == newline_id).astype(float),
+                                   'model': probs[:, newline_id] / (probs[:, newline_id] + probs[:, space_id]),
+                                   'lookup': lookup(text, LOOKUP_VIEW, lm_word_ends, lm_is_break, word_ends)})
+     far = word_end_preds[line_pos[word_ends] >= LOOKUP_VIEW-1]
+     far_loss = {'constant': bce(far['real'], np.full(len(far), lm_is_break.mean())),
+               f'{LOOKUP_VIEW}-char lookup': bce(far['real'], far['lookup']), 'model': bce(far['real'], far['model'])}
+     bin_start = np.minimum((line_pos[word_ends] // BIN_WIDTH)*BIN_WIDTH, LAST_BIN_START)
+     breaks = word_end_preds.groupby(bin_start).agg(n=('real', 'size'), real=('real', 'mean'),
+                                                  model=('model','mean'),lookup=('lookup','mean'))
+     breaks = breaks[breaks['n']>=MIN_BIN_COUNT] # avoids noise
 
      log('report')
+     report = ["CHAR-GPT PROBE REPORT",'',f"next-char dev loss: {dev_loss['model']:.3f}",
+               f"random init: {dev_loss['random init']:.3f}",'']
+     for feature, (task, _, table_k) in FEATURES.items():
+          score_txt = 'AUROC' if task=='clf' else 'MAE'
+          report += [f"{feature} ({score_txt})\n{to_text(tables[feature])}",
+                    f"{feature}: probe score by layer at k={table_k}\n{to_text(layer_tables[feature])}",'']
+     report += ['',f"line breaks: word ends with line start >= {LOOKUP_VIEW} (n={len(far):,})",
+               ' | '.join(f'{name} {loss:.3f}' for name, loss in far_loss.items()),'',
+               to_text(breaks.rename(index=line_bin_label).rename_axis('line pos')),'',
+               f"runtime: {round(time.time()-start)}s"]
+
+     report = '\n'.join(report)
+     (cur/PROBE_REPORT).write_text(report, encoding='utf-8')
+     plot_probe_results(tables, cur/PROBE_RESULTS)
+     plot_newlines(breaks, cur/LINE_BREAKS)
+     print(report)
 
 if __name__ == '__main__':
      probe_chars = 300000
