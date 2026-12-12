@@ -25,6 +25,7 @@ MIN_POSITIVES = 30
 CHUNKS = 10
 LOOKUP_VIEW = 16
 BIN_WIDTH, LAST_BIN_START,MIN_BIN_COUNT = 4, 72, 20
+BUMP_START, BUMP_END = 4, 12 # short lines in line_breaks
 FEATURES = {'speaker': ('clf', [1,2,3,4], 2), # classification/regression, [k's], per-layer k reported
           'word_pos': ('reg', [1,2,3,4,6,8], 1),
           'line_pos': ('reg', [1,2,4,8,12,16,24], 16)}
@@ -305,6 +306,15 @@ def main(probe_chars: int = 300000) -> None:
      breaks = word_end_preds.groupby(bin_start).agg(n=('real', 'size'), real=('real', 'mean'),
                                                   model=('model','mean'),lookup=('lookup','mean'))
      breaks = breaks[breaks['n']>=MIN_BIN_COUNT] # avoids noise
+     # same result without speaker-name lines (eg. 'ROMEO:\n')
+     spk = labels['speaker'][word_ends]
+     breaks = breaks.join(word_end_preds[~spk].groupby(bin_start[~spk]).agg(**{'real w/o spk': ('real', 'mean'),'model w/o spk': ('model', 'mean')}))
+     is_break = word_end_preds['real'].to_numpy()==1
+     in_bump = (line_pos[word_ends] >= BUMP_START) & (line_pos[word_ends] < BUMP_END)
+     bump = dict(word_ends=in_bump.sum(), breaks=(in_bump & is_break).sum(),
+               spk_word_ends=spk[in_bump].mean(), spk_breaks=spk[in_bump & is_break].mean(),
+               real=is_break[in_bump].mean(), model=word_end_preds['model'][in_bump].mean(),
+               real_no_spk=is_break[in_bump & ~spk].mean(), model_no_spk=word_end_preds['model'][in_bump & ~spk].mean())
 
      log('report')
      report = ["CHAR-GPT PROBE REPORT",'',f"next-char dev loss: {dev_loss['model']:.3f}",
@@ -316,6 +326,10 @@ def main(probe_chars: int = 300000) -> None:
      report += ['',f"line breaks: word ends with line start >= {LOOKUP_VIEW} (n={len(far):,})",
                ' | '.join(f'{name} {loss:.3f}' for name, loss in far_loss.items()),'',
                to_text(breaks.rename(index=line_bin_label).rename_axis('line pos')),'',
+               f"short lines (line pos {BUMP_START}-{BUMP_END-1}): {bump['breaks']:,} breaks in {bump['word_ends']:,} word ends; "
+               f"speaker names are {bump['spk_word_ends']:.1%} of word ends and {bump['spk_breaks']:.1%} of breaks",
+               f"break rate: real {bump['real']:.3f}, model {bump['model']:.3f} | "
+               f"without speaker lines: real {bump['real_no_spk']:.3f}, model {bump['model_no_spk']:.3f}",'',
                f"runtime: {round(time.time()-start)}s"]
 
      report = '\n'.join(report)
