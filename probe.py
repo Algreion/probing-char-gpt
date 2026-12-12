@@ -318,16 +318,14 @@ def main(probe_chars: int = 300000) -> None:
                f"runtime: {round(time.time()-start)}s"]
 
      report = '\n'.join(report)
-     (cur/PROBE_REPORT).write_text(report, encoding='utf-8')
-     plot_probe_results(tables, cur/PROBE_RESULTS)
-     plot_newlines(breaks, cur/LINE_BREAKS)
+     (PROBE_REPORT).write_text(report, encoding='utf-8')
+     plot_probe_results(tables, PROBE_RESULTS)
+     plot_newlines(breaks, LINE_BREAKS)
      print(report)
 
 if __name__ == '__main__':
      probe_chars = 300000
      if len(sys.argv)>1:
-          try:
-               probe_chars=int(sys.argv[1])
-          except ValueError:
-               sys.exit('Probe chars must be an int')
+          try: probe_chars=int(sys.argv[1])
+          except ValueError: sys.exit('Probe chars must be an int')
      main(probe_chars)
