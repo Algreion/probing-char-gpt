@@ -200,11 +200,11 @@ def plot_probe_results(tables: dict, file: str | Path) -> None:
                                    ('lookup', 'lookup on last k chars', dict(color=GRAY, ls='--', lw=1.5)),
                                    ('chance', 'chance / mean', dict(color=LIGHT, ls=':', lw=1.5))]:
                ax.plot(table.index, table[column], label=label, **style)
-          ax.set(title=feature, xticks=table.index, xlabel="k",
+          ax.set(title=feature, xticks=table.index, xlabel="k: chars that don't settle the label",
                ylabel='AUROC' if task == 'clf' else 'MAE (in chars)')
           fancy(ax)
      axes[-1].legend(frameon=False, loc='upper right')
-     fig.suptitle("Probe scores on characters where the last k characters don't settle the label (dev set)")
+     fig.suptitle("Probe scores (dev set)")
      fig.tight_layout()
      fig.savefig(file, dpi=150)
      plt.close(fig)
