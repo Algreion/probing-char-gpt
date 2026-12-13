@@ -16,8 +16,8 @@ Probes were only scored on character whose label the last k characters don't set
 
 The probing results show what is linearly decodable from the model.
 
-<img src="probe/probe_scores.png" alias="Probe scores" height="150"/>
-<img src="probe/line_breaks.png" alias="Line breaks" height="150"/>
+<img src="probe/probe_scores.png" alias="Probe scores" width="500"/>
+<img src="probe/line_breaks.png" alias="Line breaks" width="500"/>
 
 ## Setup
 
