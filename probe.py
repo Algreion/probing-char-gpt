@@ -21,7 +21,6 @@ warnings.filterwarnings('ignore',category=LinAlgWarning)
 WINDOW = 32
 MIN_COUNT = 5
 MIN_SPEAKER = 0.05
-MIN_POSITIVES = 30
 CHUNKS = 10
 LOOKUP_VIEW = 16
 BIN_WIDTH, LAST_BIN_START,MIN_BIN_COUNT = 4, 72, 20
@@ -166,11 +165,9 @@ def score_row(task: str, y: np.ndarray, trained_preds: list, random_preds: list,
           row['n pos'] = int(y.sum())
      row |= {'chance':chance_score,'lookup':lookup_score,'random':random,'random L':best_layer['random'],
           'model': model, 'model L': best_layer['model'],'improvement':improvement(task, model, [random, lookup_score, chance_score]),
-          'chunks': f'{(by_chunk>0).sum()}/{len(by_chunk)}','min chunk':by_chunk.min()}
+          'chunks': f'{(by_chunk>0).sum()}/{len(by_chunk)}'}
      if task == 'reg':
           row['R2'] = r2_score(y, preds[0])
-     else:
-          row['reliable'] = y.sum() >= MIN_POSITIVES
      return row,by_layer
 
 def bce(y: np.ndarray, p: np.ndarray) -> float:
@@ -178,7 +175,7 @@ def bce(y: np.ndarray, p: np.ndarray) -> float:
      return float(-np.mean(y*np.log(p) + (1-y)*np.log(1-p))) # from basic formula
 
 # Report
-COLUMN_FORMATS = {'n': '{:,}'.format, 'improvement': '{:+.3f}'.format, 'min chunk': '{:+.3f}'.format, 'R2': '{:.2f}'.format}
+COLUMN_FORMATS = {'n': '{:,}'.format, 'improvement': '{:+.3f}'.format, 'R2': '{:.2f}'.format}
 
 def to_text(table: pd.DataFrame) -> str:
      """Aligned text from table"""
