@@ -6,7 +6,7 @@ The aim was to see if the model keeps track of characteristics about the text wh
 - **word position**: how many characters into the current word
 - **speaker line**: whether the current line is a speaker name (eg. `ROMEO:`)
 
-Probes were only scored on character whose label the last k characters don't settle. They were compared against an untrained model copy and a lookup table on the last k characters.
+Probes were only scored on characters whose label the last k characters don't settle. They were compared against an untrained model copy and a lookup table on the last k characters.
 
 ## Summary
 - Line position is decodable, and appears in later layers. The probe beats every control at every k and in all dev chunks. Most of the gain occurs at layer 5, where MAE falls from 6.78 to 4.72 characters, while the untrained model stays at about 6.5. The model's representation is coarse (R^2 0.45 to 0.56).
@@ -29,7 +29,7 @@ The residual stream is recorded after embedding (layer 0) and after each block (
 While the model runs on overlapping 64-character windows, only positions 32-63 are kept to give it enough context, and each character is probed only once. On these positions the dev loss of the model is 1.471 nats/char (4.336 for untrained). This is lower than the 1.52 of char-gpt, which averages all positions including early ones.
 
 ### Labels
-- line_pos: character since the last newline
+- line_pos: characters since the last newline
 - word_pos: characters since the last space or newline
 - speaker: character is in a speaker-name line (a line that follows a blank line or starts the text, and ends with ':')
 
@@ -51,7 +51,7 @@ The metrics are:
 ### Controls
 - Chance/mean: AUROC 0.5, always predicts the mean training label
 - Lookup on last k characters: Average label of the same k-char context in the training text. It requires at least 5 occurrences to avoid noise, else backing off to shorter contexts and then the global mean. It is fit on all the 1M characters of training set (more than the probes).
-- Random init: The untrained model (seed 42) with the same probed. This is to test what the input and architecture give away with no training.
+- Random init: The untrained model (seed 42) with the same probes. This is to test what the input and architecture give away with no training.
 
 We also record the model's score minus the best control (`improvement`), and for robustness split the dev set in 10 continuous chunks, counting in how many the model beats the best control (`chunks`).
 
@@ -61,7 +61,7 @@ After every word end (non-whitespace character followed by space or newline) in 
 - model: P(newline) / (P(newline) + P(space)) from the model's next-char distribution
 - lookup: newline rate after the same last 16 characters at word ends in the training set
 
-They are binned by line position in 4-character bins, dropping bins with fewer than 20 word ends. The report also tests and includes the same curve with speaker-name lines left out (`real w/o spk`, `model w/o spk`) to account for the bump for line positions 4-11 in the plot. Only word ends whose line began more than 16 characters back are counted.
+They are binned by line position in 4-character bins, dropping bins with fewer than 20 word ends. The report also tests and includes the same curve with speaker-name lines left out (`real w/o spk`, `model w/o spk`) to account for the bump for line positions 4-11 in the plot. Only word ends outside the lookup's 16-character view are counted for cross-entropy.
 
 ## Results
 
@@ -97,8 +97,8 @@ The model's probe reaches 1.000 for every k. This is not particularly informativ
 The model's newline probability closely follows the real text's up to about 47 characters (see plot). The 16-char lookup can't distinguish short from long lines once the start is out of view.
 
 Observations:
-- The bump at line positions 4-11 comes from speaker name lines like 'ROMEO:'. Indeed, there are 19.4% of word ends there but 94.5% of line breaks. If removing speaker lines, the real break rate at 4-11 drops from 0.205 to 0.014 and the bump disappears. The model follows the curve without them as well, meaning it doesn't just recognize speaker names.
-- The model under-predicts position at 48-51 characters (0.75 vs 0.95, n=121). This could be due to its coarse representation or too few long lines in training.
+- The bump at line positions 4-11 comes from speaker name lines like 'ROMEO:'. Indeed, speaker-name lines account for 19.4% of word ends there but 94.5% of line breaks. If removing speaker lines, the real break rate at 4-11 drops from 0.205 to 0.014 and the bump disappears. The model follows the curve without them as well, meaning it doesn't just recognize speaker names.
+- The model under-predicts the break probability at 48-51 characters (0.75 vs 0.95, n=121). This could be due to its coarse representation or too few long lines in training.
 
 As the model can see 32-63 characters against the lookup's 16, it isn't surprising that it performs better. The fact that it correctly reproduces the shape of the real curve however shows the information is indeed present.
 

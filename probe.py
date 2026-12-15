@@ -320,7 +320,7 @@ def main(probe_chars: int = 300000) -> None:
           score_txt = 'AUROC' if task=='clf' else 'MAE'
           report += [f"{feature} ({score_txt})\n{to_text(tables[feature])}",
                     f"{feature}: probe score by layer at k={table_k}\n{to_text(layer_tables[feature])}",'']
-     report += ['',f"line breaks: word ends with line start >= {LOOKUP_VIEW} (n={len(far):,})",
+     report += ['',f"line breaks: word ends with line start >= {LOOKUP_VIEW-1} (n={len(far):,})",
                ' | '.join(f'{name} {loss:.3f}' for name, loss in far_loss.items()),'',
                to_text(breaks.rename(index=line_bin_label).rename_axis('line pos')),'',
                f"short lines (line pos {BUMP_START}-{BUMP_END-1}): {bump['breaks']:,} breaks in {bump['word_ends']:,} word ends; "
