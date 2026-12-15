@@ -57,7 +57,7 @@ line_pos: probe score by layer at k=16
      6  4.820   6.545
 
 
-line breaks: word ends with line start >= 16 (n=10,928)
+line breaks: word ends with line start >= 15 (n=10,928)
 constant 0.445 | 16-char lookup 0.468 | model 0.160
 
 line pos     n  real  model  lookup  real w/o spk  model w/o spk
@@ -78,4 +78,4 @@ line pos     n  real  model  lookup  real w/o spk  model w/o spk
 short lines (line pos 4-11): 992 breaks in 4,836 word ends; speaker names are 19.4% of word ends and 94.5% of breaks
 break rate: real 0.205, model 0.208 | without speaker lines: real 0.014, model 0.018
 
-runtime: 79s
+runtime: 82s
